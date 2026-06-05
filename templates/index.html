@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sales Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: #0f1117;
+      color: #e2e8f0;
+      min-height: 100vh;
+    }
+
+    header {
+      background: linear-gradient(135deg, #1a1f2e 0%, #16213e 100%);
+      border-bottom: 1px solid #2d3748;
+      padding: 20px 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    header h1 {
+      font-size: 22px;
+      font-weight: 700;
+      background: linear-gradient(90deg, #63b3ed, #9f7aea);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    #last-updated {
+      font-size: 12px;
+      color: #718096;
+    }
+
+    .refresh-btn {
+      background: #2d3748;
+      border: 1px solid #4a5568;
+      color: #a0aec0;
+      padding: 6px 14px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 13px;
+      transition: all .2s;
+    }
+    .refresh-btn:hover { background: #4a5568; color: #e2e8f0; }
+
+    main { padding: 28px 32px; max-width: 1600px; margin: 0 auto; }
+
+    /* KPI Cards */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+
+    .kpi-card {
+      background: #1a1f2e;
+      border: 1px solid #2d3748;
+      border-radius: 12px;
+      padding: 22px 24px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .kpi-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 3px;
+    }
+    .kpi-card.blue::before  { background: linear-gradient(90deg, #63b3ed, #4299e1); }
+    .kpi-card.purple::before { background: linear-gradient(90deg, #9f7aea, #805ad5); }
+    .kpi-card.green::before { background: linear-gradient(90deg, #68d391, #48bb78); }
+    .kpi-card.orange::before { background: linear-gradient(90deg, #f6ad55, #ed8936); }
+
+    .kpi-label {
+      font-size: 12px;
+      color: #718096;
+      text-transform: uppercase;
+      letter-spacing: .05em;
+      margin-bottom: 10px;
+    }
+
+    .kpi-value {
+      font-size: 28px;
+      font-weight: 700;
+      color: #f7fafc;
+    }
+
+    .kpi-sub {
+      font-size: 12px;
+      color: #4a5568;
+      margin-top: 4px;
+    }
+
+    /* Chart grid */
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+
+    .chart-card {
+      background: #1a1f2e;
+      border: 1px solid #2d3748;
+      border-radius: 12px;
+      padding: 22px 24px;
+    }
+
+    .chart-card.wide { grid-column: 1 / -1; }
+
+    .chart-card h2 {
+      font-size: 14px;
+      font-weight: 600;
+      color: #a0aec0;
+      margin-bottom: 18px;
+      text-transform: uppercase;
+      letter-spacing: .05em;
+    }
+
+    .chart-wrap {
+      position: relative;
+      height: 260px;
+    }
+
+    .chart-wrap.tall { height: 320px; }
+
+    /* Loading overlay */
+    #loading {
+      position: fixed;
+      inset: 0;
+      background: rgba(15,17,23,.85);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 999;
+      gap: 14px;
+    }
+
+    .spinner {
+      width: 40px; height: 40px;
+      border: 3px solid #2d3748;
+      border-top-color: #63b3ed;
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    #loading p { color: #718096; font-size: 14px; }
+
+    #error-banner {
+      display: none;
+      background: #742a2a;
+      border: 1px solid #9b2c2c;
+      color: #fed7d7;
+      padding: 14px 20px;
+      border-radius: 8px;
+      margin-bottom: 20px;
+      font-size: 14px;
+    }
+
+    @media (max-width: 768px) {
+      .charts-grid { grid-template-columns: 1fr; }
+      .chart-card.wide { grid-column: auto; }
+      main { padding: 20px 16px; }
+    }
+  </style>
+</head>
+<body>
+
+<div id="loading">
+  <div class="spinner"></div>
+  <p>กำลังโหลดข้อมูลจาก Google Sheets…</p>
+</div>
+
+<header>
+  <h1>Sales Dashboard</h1>
+  <div style="display:flex;align-items:center;gap:14px;">
+    <span id="last-updated"></span>
+    <button class="refresh-btn" onclick="loadData()">↻ Refresh</button>
+  </div>
+</header>
+
+<main>
+  <div id="error-banner"></div>
+
+  <div class="kpi-grid">
+    <div class="kpi-card blue">
+      <div class="kpi-label">Total Revenue</div>
+      <div class="kpi-value" id="kpi-revenue">—</div>
+      <div class="kpi-sub">บาท</div>
+    </div>
+    <div class="kpi-card purple">
+      <div class="kpi-label">Total Orders</div>
+      <div class="kpi-value" id="kpi-orders">—</div>
+      <div class="kpi-sub">คำสั่งซื้อ</div>
+    </div>
+    <div class="kpi-card green">
+      <div class="kpi-label">Avg Order Value</div>
+      <div class="kpi-value" id="kpi-avg">—</div>
+      <div class="kpi-sub">บาท / คำสั่งซื้อ</div>
+    </div>
+    <div class="kpi-card orange">
+      <div class="kpi-label">Total Customers</div>
+      <div class="kpi-value" id="kpi-customers">—</div>
+      <div class="kpi-sub">ลูกค้า</div>
+    </div>
+  </div>
+
+  <div class="charts-grid">
+
+    <div class="chart-card wide">
+      <h2>Monthly Revenue Trend</h2>
+      <div class="chart-wrap">
+        <canvas id="chartMonthly"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <h2>Top Customers by Revenue</h2>
+      <div class="chart-wrap tall">
+        <canvas id="chartCustomers"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <h2>Top Sales Staff</h2>
+      <div class="chart-wrap tall">
+        <canvas id="chartStaff"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <h2>Best Selling Products (Revenue)</h2>
+      <div class="chart-wrap tall">
+        <canvas id="chartProducts"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <h2>Sales Channel Mix</h2>
+      <div class="chart-wrap">
+        <canvas id="chartChannel"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <h2>Revenue by Restaurant Type</h2>
+      <div class="chart-wrap">
+        <canvas id="chartResType"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <h2>Product Type Mix (Revenue)</h2>
+      <div class="chart-wrap">
+        <canvas id="chartProdType"></canvas>
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<script>
+const PALETTE = [
+  '#63b3ed','#9f7aea','#68d391','#f6ad55','#fc8181',
+  '#76e4f7','#fbb6ce','#b794f4','#9ae6b4','#fbd38d'
+]
+
+Chart.defaults.color = '#718096'
+Chart.defaults.borderColor = '#2d3748'
+Chart.defaults.font.family = "'Inter', sans-serif"
+
+const charts = {}
+
+function fmt(n) {
+  if (n >= 1e6) return (n/1e6).toFixed(1) + 'M'
+  if (n >= 1e3) return (n/1e3).toFixed(1) + 'K'
+  return n.toLocaleString('th-TH')
+}
+
+function makeBar(id, labels, data, label='Revenue', color=PALETTE[0], horizontal=false) {
+  if (charts[id]) charts[id].destroy()
+  const ctx = document.getElementById(id)
+  charts[id] = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{ label, data, backgroundColor: color, borderRadius: 4 }]
+    },
+    options: {
+      indexAxis: horizontal ? 'y' : 'x',
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { color: '#1e2736' } },
+        y: { grid: { color: '#1e2736' } }
+      }
+    }
+  })
+}
+
+function makeLine(id, labels, data) {
+  if (charts[id]) charts[id].destroy()
+  const ctx = document.getElementById(id)
+  charts[id] = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Revenue',
+        data,
+        borderColor: '#63b3ed',
+        backgroundColor: 'rgba(99,179,237,.12)',
+        fill: true,
+        tension: 0.4,
+        pointBackgroundColor: '#63b3ed',
+        pointRadius: 5,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { color: '#1e2736' } },
+        y: {
+          grid: { color: '#1e2736' },
+          ticks: { callback: v => fmt(v) }
+        }
+      }
+    }
+  })
+}
+
+function makeDoughnut(id, labels, data) {
+  if (charts[id]) charts[id].destroy()
+  const ctx = document.getElementById(id)
+  charts[id] = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels,
+      datasets: [{ data, backgroundColor: PALETTE, borderWidth: 0 }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          position: 'right',
+          labels: { boxWidth: 12, padding: 14, font: { size: 12 } }
+        }
+      }
+    }
+  })
+}
+
+async function loadData() {
+  document.getElementById('loading').style.display = 'flex'
+  document.getElementById('error-banner').style.display = 'none'
+  try {
+    const res = await fetch('/api/metrics')
+    if (!res.ok) throw new Error(await res.text())
+    const d = await res.json()
+
+    // KPIs
+    document.getElementById('kpi-revenue').textContent = fmt(d.kpi.total_revenue)
+    document.getElementById('kpi-orders').textContent = d.kpi.total_orders.toLocaleString()
+    document.getElementById('kpi-avg').textContent = fmt(d.kpi.avg_order)
+    document.getElementById('kpi-customers').textContent = d.kpi.total_customers.toLocaleString()
+
+    // Charts
+    makeLine('chartMonthly', d.monthly_trend.labels, d.monthly_trend.values)
+
+    makeBar('chartCustomers', d.top_customers.labels, d.top_customers.values,
+            'Revenue', PALETTE[0], true)
+
+    makeBar('chartStaff', d.top_staff.labels, d.top_staff.values,
+            'Revenue', PALETTE[1], true)
+
+    makeBar('chartProducts', d.top_products.labels, d.top_products.revenue,
+            'Revenue (บาท)', PALETTE[2], true)
+
+    makeDoughnut('chartChannel', d.channel_mix.labels, d.channel_mix.values)
+
+    makeBar('chartResType', d.restaurant_type.labels, d.restaurant_type.values,
+            'Revenue', PALETTE[4])
+
+    makeDoughnut('chartProdType', d.product_type.labels, d.product_type.values)
+
+    document.getElementById('last-updated').textContent =
+      'อัปเดต: ' + new Date().toLocaleTimeString('th-TH')
+
+  } catch(e) {
+    const banner = document.getElementById('error-banner')
+    banner.textContent = 'เกิดข้อผิดพลาด: ' + e.message
+    banner.style.display = 'block'
+  } finally {
+    document.getElementById('loading').style.display = 'none'
+  }
+}
+
+loadData()
+</script>
+</body>
+</html>
